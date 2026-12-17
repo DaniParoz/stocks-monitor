@@ -1,0 +1,326 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>French Stocks Monitor</title>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #eef2f7;
+    margin: 0;
+    padding: 30px 15px;
+    text-align: center;
+}
+
+h1 {
+    color: #25364a;
+    margin-bottom: 8px;
+}
+
+.subtitle {
+    color: #777;
+    margin-bottom: 30px;
+}
+
+.container {
+    max-width: 1100px;
+    margin: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 20px;
+}
+
+.card {
+    background: white;
+    padding: 25px 15px;
+    border-radius: 14px;
+    box-shadow: 0 4px 18px #0002;
+}
+
+.card h2 {
+    color: #25364a;
+    margin-bottom: 5px;
+}
+
+.isin {
+    color: #888;
+    font-size: 12px;
+}
+
+.price {
+    font-size: 38px;
+    font-weight: bold;
+    margin: 25px 0 10px;
+}
+
+.change {
+    font-size: 25px;
+    font-weight: bold;
+    margin-bottom: 25px;
+}
+
+.positive {
+    color: #159447;
+}
+
+.negative {
+    color: #d83232;
+}
+
+.info {
+    font-size: 14px;
+    color: #666;
+    margin: 10px;
+}
+
+.status {
+    font-size: 12px;
+    color: #888;
+    margin-top: 15px;
+    min-height: 30px;
+}
+
+button {
+    padding: 13px 30px;
+    font-size: 16px;
+    border: none;
+    border-radius: 7px;
+    background: #2563eb;
+    color: white;
+    cursor: pointer;
+    margin: 25px 0 10px;
+}
+
+button:hover {
+    background: #174bb8;
+}
+
+#globalStatus {
+    color: #777;
+    font-size: 14px;
+    margin: 15px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>French Stocks Monitor</h1>
+<div class="subtitle">
+    Euronext Paris | Automatic refresh every 60 seconds
+</div>
+
+<div class="container" id="stocksContainer"></div>
+
+<button onclick="updateAllStocks()">Refresh All</button>
+
+<div id="globalStatus">
+    Initializing...
+</div>
+
+<script>
+
+// ------------------------------------
+// STOCK DEFINITIONS
+// ------------------------------------
+
+const stocks = [
+    {
+        name: "SOITEC",
+        isin: "FR0013227113",
+        ticker: "SOI.PA"
+    },
+    {
+        name: "FORVIA",
+        isin: "FR0000121147",
+        ticker: "FRVIA.PA"
+    },
+    {
+        name: "EXOSENS",
+        isin: "FR001400Q9V2",
+        ticker: "EXENS.PA"
+    }
+];
+
+const REFRESH_INTERVAL = 60 * 1000;
+
+const PROXY_URL = "https://proxy.cors.dev/";
+
+// ------------------------------------
+// CREATE STOCK CARDS
+// ------------------------------------
+
+const container = document.getElementById("stocksContainer");
+
+stocks.forEach((stock, index) => {
+
+    const card = document.createElement("div");
+
+    card.className = "card";
+
+    card.innerHTML = `
+        <h2>${stock.name}</h2>
+        <div class="isin">${stock.isin}</div>
+
+        <div class="price" id="price${index}">
+            --.-- €
+        </div>
+
+        <div class="change" id="change${index}">
+            --.-- %
+        </div>
+
+        <div class="info">
+            Previous close:
+            <span id="close${index}">--</span>
+        </div>
+
+        <div class="info">
+            Updated:
+            <span id="time${index}">--</span>
+        </div>
+
+        <div class="status" id="status${index}">
+            Waiting...
+        </div>
+    `;
+
+    container.appendChild(card);
+});
+
+// ------------------------------------
+// FETCH INDIVIDUAL STOCK
+// ------------------------------------
+
+async function updateStock(stock, index) {
+
+    const status = document.getElementById("status" + index);
+
+    status.textContent = "Updating...";
+
+    try {
+
+        const params = new URLSearchParams({
+            range: "1d",
+            interval: "1m",
+            _: Date.now()
+        });
+
+        const yahooURL =
+            "https://query1.finance.yahoo.com/v8/finance/chart/" +
+            stock.ticker + "?" + params.toString();
+
+        const url =
+            PROXY_URL + yahooURL;
+
+        const response = await fetch(url, {
+            method: "GET",
+            credentials: "omit",
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+        }
+
+        const data = await response.json();
+
+        if (data.chart.error) {
+            throw new Error(data.chart.error.description);
+        }
+
+        const result = data.chart.result[0];
+
+        const meta = result.meta;
+
+        const price = meta.regularMarketPrice;
+
+        const previousClose =
+            meta.chartPreviousClose ??
+            meta.previousClose;
+
+        if (price == null || previousClose == null) {
+            throw new Error("Quote unavailable");
+        }
+
+        const change =
+            ((price - previousClose) / previousClose) * 100;
+
+        // PRICE
+
+        document.getElementById("price" + index)
+            .textContent = price.toFixed(2) + " €";
+
+        // PERCENTAGE CHANGE
+
+        const changeElement =
+            document.getElementById("change" + index);
+
+        changeElement.textContent =
+            (change > 0 ? "+" : "") +
+            change.toFixed(2) + "%";
+
+        changeElement.className =
+            "change " +
+            (change >= 0 ? "positive" : "negative");
+
+        // PREVIOUS CLOSE
+
+        document.getElementById("close" + index)
+            .textContent = previousClose.toFixed(2) + " €";
+
+        // UPDATE TIME
+
+        document.getElementById("time" + index)
+            .textContent = new Date().toLocaleTimeString();
+
+        status.textContent = "Connected";
+
+    } catch (error) {
+
+        status.textContent =
+            "Error: " + error.message;
+
+        console.error(stock.name, error);
+    }
+}
+
+// ------------------------------------
+// UPDATE ALL STOCKS
+// ------------------------------------
+
+async function updateAllStocks() {
+
+    document.getElementById("globalStatus")
+        .textContent = "Updating all stocks...";
+
+    // Fetch all three stocks simultaneously
+    await Promise.all(
+        stocks.map((stock, index) =>
+            updateStock(stock, index)
+        )
+    );
+
+    document.getElementById("globalStatus")
+        .textContent =
+        "Update cycle completed | " +
+        new Date().toLocaleString();
+}
+
+// ------------------------------------
+// INITIALIZATION
+// ------------------------------------
+
+updateAllStocks();
+
+// Automatic refresh every 60 seconds
+
+setInterval(updateAllStocks, REFRESH_INTERVAL);
+
+</script>
+
+</body>
+</html>
